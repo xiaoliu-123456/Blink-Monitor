@@ -1,0 +1,1137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>眨眼小监测</title>
+<style>
+  :root {
+    --bg: #f5f4f0;
+    --card: #ffffff;
+    --line: #e4e2dc;
+    --ink: #232d2c;
+    --muted: #717c79;
+    --accent: #2f7d78;
+    --accent-soft: #eaf4f2;
+    --good: #2f7d5b;
+    --warn: #ad6d24;
+    --low: #b04a4a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0 18px 14px;
+    background: var(--bg); color: var(--ink);
+    font: 13px/1.6 system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+    user-select: none;
+  }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 2px 12px; border-bottom: 1px solid var(--line); margin-bottom: 16px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .mark {
+    width: 26px; height: 16px; border: 1.6px solid var(--accent);
+    border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; position: relative;
+  }
+  .mark::after {
+    content: ""; position: absolute; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent); left: 50%; top: 50%; transform: translate(-50%, -50%);
+  }
+  h1 { margin: 0; font-size: 16px; font-weight: 500; letter-spacing: .02em; }
+  .brand-sub { color: var(--muted); font-size: 12px; margin-left: 2px; }
+  .top-status { display: flex; align-items: center; gap: 8px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+    border-radius: 16px; font-size: 12px;
+    background: #eeede9; color: var(--muted);
+  }
+  .pill.ok { background: var(--accent-soft); color: var(--accent); }
+  .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .mini-btn { padding: 3px 9px; font-size: 11px; border-radius: 14px; }
+
+  .main { display: grid; grid-template-columns: 1.24fr 1fr; gap: 16px; align-items: stretch; }
+  .panel {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 10px; padding: 14px 16px;
+  }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .panel-head h2 { margin: 0; font-size: 13px; font-weight: 500; }
+  .tag { color: var(--muted); font-size: 11px; }
+
+  .stage {
+    position: relative; width: 100%; aspect-ratio: 4 / 3;
+    background: #eae9e5; border-radius: 8px; overflow: hidden;
+  }
+  .stage video, .stage canvas {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    transform: scaleX(-1); object-fit: fill;
+  }
+  .stage canvas { pointer-events: none; }
+  .hud {
+    position: absolute; top: 10px; right: 10px; padding: 4px 10px;
+    border-radius: 14px; font-size: 12px;
+    background: rgba(255,255,255,.88); color: var(--accent);
+    border: 1px solid var(--line);
+  }
+  .hud.closed { color: var(--warn); }
+  .hud.poor { color: var(--low); }
+  .veil {
+    position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 13px; background: #f2f1ed;
+  }
+  .stage.hidden-view video, .stage.hidden-view canvas { opacity: 0; }
+  .stage.hidden-view .veil { display: flex; }
+  .stage.hidden-view .hud { display: none; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+  .controls.sub { margin-top: 7px; padding-top: 9px; border-top: 1px dashed var(--line); }
+  button, select {
+    appearance: none; border: 1px solid var(--line); background: #fff; color: var(--ink);
+    padding: 6px 12px; border-radius: 7px; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  button:hover:not(:disabled), select:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { background: #266a65; color: #fff; }
+  button.active { background: var(--accent-soft); border-color: #cde5e1; color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .status-line { margin-top: 9px; font-size: 12px; color: var(--muted); min-height: 18px; }
+
+  .rate-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .big-number { font-size: 44px; line-height: 1.05; font-weight: 500; letter-spacing: -.02em; }
+  .big-unit { font-size: 13px; color: var(--muted); margin-left: 5px; font-weight: 400; }
+  .badge {
+    display: inline-block; padding: 3px 10px; border-radius: 14px;
+    font-size: 11px; white-space: nowrap; background: var(--accent-soft); color: var(--accent);
+  }
+  .badge.good { background: #e7f4ed; color: var(--good); }
+  .badge.warn { background: #fbf1e3; color: var(--warn); }
+  .badge.low  { background: #faeaea; color: var(--low); }
+  .ref-line { color: var(--muted); font-size: 11px; margin-top: 3px; }
+
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+  .stat { border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; }
+  .stat .k { color: var(--muted); font-size: 11px; }
+  .stat .v { font-size: 16px; font-weight: 500; margin-top: 1px; }
+  .stat .v.small { font-size: 13px; }
+
+  .bar-row { margin-top: 12px; }
+  .bar-row .k { color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; }
+  .bar-track { height: 7px; background: #eeede9; border-radius: 5px; overflow: hidden; margin-top: 5px; }
+  .bar-fill { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+
+  .trend { margin-top: 14px; }
+  .trend .k { color: var(--muted); font-size: 11px; }
+  .bars { display: flex; align-items: flex-end; gap: 4px; height: 50px; margin-top: 6px; }
+  .bars .b { flex: 1; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--accent); opacity: .78; }
+  .bars .b.empty { background: #e8e7e2; opacity: 1; }
+
+  .tip {
+    margin-top: 12px; padding: 8px 10px; border-radius: 7px;
+    background: var(--accent-soft); color: var(--accent); font-size: 12px; display: none;
+  }
+  .tip.show { display: block; }
+  .banner {
+    margin-top: 10px; padding: 10px 12px; border-radius: 8px;
+    background: #fbf6ec; border: 1px solid #f0e2c8; color: #7a5a26;
+    font-size: 12px; display: none; user-select: text;
+  }
+  .banner.show { display: block; }
+  .banner-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .banner-actions { display: flex; gap: 6px; margin-top: 7px; }
+  .banner-actions button { padding: 3px 9px; font-size: 11px; }
+  .banner-progress { height: 4px; background: #efe2c9; border-radius: 3px; margin-top: 7px; overflow: hidden; }
+  .banner-progress span { display: block; height: 100%; width: 0; background: var(--warn); transition: width .2s linear; }
+  .banner pre {
+    margin: 6px 0 0; font: inherit; white-space: pre-wrap; color: #5f4b2c;
+  }
+
+  .footer {
+    margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; gap: 12px;
+  }
+  .glow {
+    position: fixed; inset: 0; pointer-events: none; z-index: 60; opacity: 0;
+    box-shadow: inset 0 0 48px 8px rgba(47,125,120,.32); transition: opacity .5s;
+  }
+  .glow.show { opacity: 1; animation: glowPulse 2.6s ease-in-out infinite; }
+  @keyframes glowPulse { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
+
+  .ori-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 11px; color: var(--muted); }
+  .ori-row b { color: var(--ink); font-size: 15px; font-weight: 500; min-width: 20px; }
+  .ori-track { flex: 1; height: 5px; background: #eeede9; border-radius: 3px; overflow: hidden; }
+  .ori-fill { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+
+  .history { margin-top: 16px; }
+  .history-ctrl { display: flex; gap: 6px; }
+  .today-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .hist-chart { margin-top: 10px; }
+  .hist-bars { display: flex; align-items: flex-end; gap: 3px; height: 56px; padding: 0 2px; }
+  .hist-bars .hb { flex: 1; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--accent); opacity: .72; }
+  .hist-bars .hb.empty { background: #e8e7e2; opacity: 1; }
+  .hist-bars .hb.today { background: var(--good); opacity: 1; }
+  .hist-axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 4px; }
+
+  @media (max-width: 900px) { .main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+  <div class="glow" id="glow"></div>
+  <div class="topbar">
+    <div class="brand">
+      <div class="mark"></div>
+      <h1>眨眼小监测</h1>
+      <span class="brand-sub">本地用眼节奏记录</span>
+    </div>
+    <div class="top-status">
+      <span class="pill" id="camPill"><span class="dot"></span><span id="camText">摄像头待机</span></span>
+      <button class="mini-btn" id="btnPin" title="窗口始终显示在最前">置顶：关</button>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>实时画面</h2>
+        <span class="tag">画面只在本机识别，不上传</span>
+      </div>
+      <div class="stage" id="stage">
+        <video id="video" playsinline muted></video>
+        <canvas id="canvas"></canvas>
+        <div class="hud" id="hud">待机</div>
+        <div class="veil">画面已隐藏，仍在本地监测</div>
+      </div>
+      <div class="controls">
+        <select id="cameraSelect" title="选择摄像头"></select>
+        <button class="primary" id="btnStart">开始监测</button>
+        <button id="btnCalibrate" disabled>重新校准</button>
+        <button id="btnReset" disabled>重置统计</button>
+        <button id="btnHide">隐藏画面</button>
+        <button id="btnRemind">提醒：开</button>
+      </div>
+      <div class="controls sub">
+        <button id="btnBreak" title="按固定间隔提醒起身看远">休息提醒：关</button>
+        <select id="breakInterval" title="休息提醒间隔" style="display:none">
+          <option value="20">每 20 分钟</option>
+          <option value="30">每 30 分钟</option>
+          <option value="45" selected>每 45 分钟</option>
+          <option value="60">每 60 分钟</option>
+        </select>
+        <button id="btnExercise" title="跟着节奏做一组完整眨眼">眨眼练习</button>
+        <button id="btnSummary" title="查看本次用眼小结">本次小结</button>
+        <button id="btnAway" title="离开电脑超过 2 分钟自动暂停监测，回来后自动继续">离开暂停：开</button>
+        <button id="btnTray" title="关闭窗口时收进系统托盘，程序继续在后台安静监测">托盘常驻：开</button>
+      </div>
+      <div class="status-line" id="status">点击「开始监测」以启用摄像头</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>近 60 秒</h2>
+        <span class="tag">正常放松约 15–20 次/分</span>
+      </div>
+      <div class="rate-row">
+        <div><span class="big-number" id="rate">--</span><span class="big-unit">次 / 分</span></div>
+        <span class="badge" id="badge">等待监测</span>
+      </div>
+      <div class="ref-line">盯屏幕时常降到 5–8 次，目标线设在 12 次</div>
+      <div class="ori-row" title="眼节律指数：眨眼频率 70% + 规律程度 30%，满分 100">
+        <span>眼节律</span><b id="oriVal">--</b>
+        <div class="ori-track"><div class="ori-fill" id="oriBar"></div></div>
+        <span id="oriNote">待校准</span>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><div class="k">本次累计</div><div class="v" id="total">0 次</div></div>
+        <div class="stat"><div class="k">距上次眨眼</div><div class="v" id="since">--</div></div>
+        <div class="stat"><div class="k">当前眼睑</div><div class="v" id="eyeState">--</div></div>
+        <div class="stat"><div class="k">识别质量</div><div class="v small" id="quality">待机</div></div>
+        <div class="stat"><div class="k">用眼时长</div><div class="v small" id="duration">0 分钟</div></div>
+        <div class="stat"><div class="k">基线开合度</div><div class="v small" id="baseline">--</div></div>
+      </div>
+
+      <div class="bar-row">
+        <div class="k"><span>完整眨眼比例</span><span id="completePct">--</span></div>
+        <div class="bar-track"><div class="bar-fill" id="completeBar"></div></div>
+      </div>
+
+      <div class="trend">
+        <div class="k">最近 12 分钟（每分钟次数）</div>
+        <div class="bars" id="bars"></div>
+      </div>
+
+      <div class="tip" id="tip">该眨一下了，轻轻合上、停一秒、再睁开。</div>
+      <div class="banner" id="banner">
+        <div class="banner-head"><strong id="bannerTitle"></strong><button id="btnBannerClose" title="关闭">×</button></div>
+        <div id="bannerBody"></div>
+        <div class="banner-progress" id="bannerProgress" style="display:none"><span id="bannerFill"></span></div>
+        <div class="banner-actions" id="bannerActions" style="display:none"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel history">
+    <div class="panel-head">
+      <h2>用眼记录 <span class="tag" style="margin-left:8px">仅存本机，可导出表格</span></h2>
+      <div class="history-ctrl">
+        <button class="mini-btn active" id="btnRange7">近 7 天</button>
+        <button class="mini-btn" id="btnRange30">近 30 天</button>
+        <button class="mini-btn" id="btnExport" title="导出每日汇总 CSV，可用表格软件打开">导出 CSV</button>
+      </div>
+    </div>
+    <div class="today-row">
+      <div class="stat"><div class="k">今日累计眨眼</div><div class="v small" id="todayBlinks">0 次</div></div>
+      <div class="stat"><div class="k">今日监测时长</div><div class="v small" id="todayTime">0 分钟</div></div>
+      <div class="stat"><div class="k">今日平均频率</div><div class="v small" id="todayRate">--</div></div>
+      <div class="stat"><div class="k">今日节律指数</div><div class="v small" id="todayOri">--</div></div>
+    </div>
+    <div class="hist-chart">
+      <div class="hist-bars" id="histBars"></div>
+      <div class="hist-axis"><span id="histStart"></span><span id="histEnd"></span></div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span>脸正对摄像头、光线均匀即可，一米半左右也能识别；校准时自然睁眼两秒。</span>
+    <span>仅供日常自查，不能代替眼科检查。</span>
+  </div>
+
+<script src="vendor/face_mesh.js"></script>
+<script>
+// 上下眼睑各取多点，比 6 点 EAR 更抗单点抖动（尤其远距离、小眼睛时）
+const LEFT_UP  = [161, 160, 159, 158, 157, 173];
+const LEFT_DN  = [7, 163, 144, 145, 153, 154, 155];
+const RIGHT_UP = [398, 384, 385, 386, 387, 388, 466];
+const RIGHT_DN = [382, 381, 380, 374, 373, 390, 249];
+const OUTLINE_L = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246, 33];
+const OUTLINE_R = [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398, 362];
+const VENDOR = window.blinkAPI ? 'blink://app/vendor/' : 'vendor/';
+const SEND_INTERVAL = 85;   // 常态推理约 12fps，兼顾低 CPU 与不漏快速眨眼
+const FAST_INTERVAL = 32;   // 检测到闭合迹象时突发约 30fps，持续 500ms 抓完整眨眼过程
+const START_TH = 0.72, CLOSE_TH = 0.40, OPEN_TH = 0.80;
+
+const $ = id => document.getElementById(id);
+const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
+const lumCanvas = document.createElement('canvas');
+lumCanvas.width = 24; lumCanvas.height = 18;
+const lumCtx = lumCanvas.getContext('2d', { willReadFrequently: true });
+
+const state = {
+  running: false, busy: false, hideView: false, remind: true,
+  baselineL: 0.28, baselineR: 0.28, calibrated: false, calibL: [], calibR: [],
+  ear: 0, rL: 1, rR: 1, eyeState: '待机',
+  quality: '待机', qualityReason: '', dark: false,
+  inBlink: false, blinkStart: 0, minL: 1, minR: 1, lowFrames: 0,
+  blinks: [], blinkTimes: [], total: 0, complete: 0, lowMinCount: 0, lastOri: null,
+  waitingCam: false,
+  history: [], sessionStart: 0, bucket: -1, bucketCount: 0,
+  lastBlinkAt: 0, maxGap: 0, lastSend: 0, frameCount: 0,
+  burstUntil: 0, far: false, farChangedAt: 0,
+  lastNose: null, lastEyeSpan: 0,
+  breakAt: 0, snoozeAt: 0,
+  exercise: null
+};
+
+let faceMesh = null;
+let inferTimer = null;
+let uiTimer = null;
+const barNodes = [];
+for (let i = 0; i < 12; i++) {
+  const d = document.createElement('div');
+  d.className = 'b empty';
+  $('bars').appendChild(d);
+  barNodes.push(d);
+}
+
+function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function eyeRatio(lm, up, dn, cornerA, cornerB) {
+  let uy = 0, dy = 0;
+  for (let i = 0; i < up.length; i++) uy += lm[up[i]].y;
+  for (let i = 0; i < dn.length; i++) dy += lm[dn[i]].y;
+  return Math.abs(uy / up.length - dy / dn.length) / (dist(lm[cornerA], lm[cornerB]) + 1e-6);
+}
+function quantile(arr, q) {
+  const s = arr.slice().sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(s.length * q))];
+}
+
+function initFaceMesh() {
+  if (faceMesh) return;
+  faceMesh = new FaceMesh({ locateFile: file => VENDOR + file });
+  faceMesh.setOptions({
+    maxNumFaces: 1,
+    refineLandmarks: true,
+    minDetectionConfidence: 0.6,
+    minTrackingConfidence: 0.6
+  });
+  faceMesh.onResults(onResults);
+}
+
+function drawOutline(outline, lm, W, H, scale, fill) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let k = 0; k < outline.length; k++) {
+    const p = lm[outline[k]];
+    const x = p.x * W, y = p.y * H;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  const padX = Math.max(4, (x1 - x0) * 0.16);
+  const padY = Math.max(3, (y1 - y0) * 0.25);
+  ctx.lineWidth = 1.6 * scale;
+  ctx.strokeStyle = fill;
+  ctx.strokeRect(x0 - padX, y0 - padY, (x1 - x0) + padX * 2, (y1 - y0) + padY * 2);
+  ctx.lineWidth = 1 * scale;
+  ctx.beginPath();
+  for (let k = 0; k < outline.length; k++) {
+    const p = lm[outline[k]];
+    const x = p.x * W, y = p.y * H;
+    if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+}
+
+function drawFace(lm, label, r, good) {
+  if (video.videoWidth && (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight)) {
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+  }
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const hud = $('hud');
+  hud.textContent = label === '校准中' ? '校准中…' : label;
+  hud.className = 'hud' + (label === '未合严' || label === '完全闭合' ? ' closed' : '')
+    + (label === '请正对摄像头' || label === '离摄像头近一些' ? ' poor' : '');
+  if (!lm) return;
+  const W = canvas.width, H = canvas.height;
+  const scale = Math.max(1, W / 360);
+  const stroke = good ? '#2f7d78' : '#b04a4a';
+  drawOutline(OUTLINE_L, lm, W, H, scale, stroke);
+  drawOutline(OUTLINE_R, lm, W, H, scale, stroke);
+}
+
+function checkBrightness() {
+  if (video.readyState < 2 || !video.videoWidth) return;
+  try {
+    lumCtx.drawImage(video, 0, 0, 24, 18);
+    const d = lumCtx.getImageData(0, 0, 24, 18).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+    state.dark = (sum / (24 * 18)) < 55;
+  } catch (e) {}
+}
+
+function facePose(lm, W, H) {
+  const eyeSpan = Math.abs(lm[263].x - lm[33].x) * W;
+  const midX = (lm[33].x + lm[263].x) / 2;
+  const yaw = ((lm[1].x - midX) * W) / (eyeSpan + 1e-6);
+  const faceH = Math.abs(lm[152].y - lm[10].y) * H;
+  return { yaw, eyeSpan, faceH };
+}
+
+function onResults(res) {
+  const now = performance.now();
+  const lm = res.multiFaceLandmarks && res.multiFaceLandmarks[0];
+  state.frameCount++;
+  if (state.frameCount % 30 === 1) checkBrightness();
+
+  if (!lm) {
+    state.inBlink = false;
+    state.lastNose = null;
+    state.far = false;
+    state.quality = '未检测到脸';
+    state.qualityReason = '';
+    state.eyeState = '未检测到脸';
+    drawFace(null, '未检测到脸', 0, false);
+    return;
+  }
+
+  const W = video.videoWidth || 480, H = video.videoHeight || 360;
+  const pose = facePose(lm, W, H);
+  const earL = eyeRatio(lm, LEFT_UP, LEFT_DN, 33, 133);
+  const earR = eyeRatio(lm, RIGHT_UP, RIGHT_DN, 362, 263);
+  const nose = lm[1];
+  const jump = state.lastNose
+    ? Math.hypot((nose.x - state.lastNose.x) * W, (nose.y - state.lastNose.y) * H)
+    : 0;
+  state.lastNose = { x: nose.x, y: nose.y };
+
+  const rL = earL / state.baselineL;
+  const rR = earR / state.baselineR;
+  const r = (rL + rR) / 2;
+  // 距离按画面比例判定：480×360 下可稳定识别到约 2 米；超过约 1.3 米只提示、不拦截
+  const far = pose.faceH < H * 0.20 || pose.eyeSpan < W * 0.05;
+  if (far !== state.far) state.farChangedAt = now;
+  state.far = far;
+  // 远处关键点量化误差更大，阈值相应放宽，避免把完整眨眼判成不完全
+  const startTh = far ? 0.76 : START_TH;
+  const closeTh = far ? 0.46 : CLOSE_TH;
+  const openTh = far ? 0.76 : OPEN_TH;
+
+  let reason = '';
+  if (pose.faceH < H * 0.12 || pose.eyeSpan < W * 0.028) reason = '离摄像头近一些';
+  else if (Math.abs(pose.yaw) > 0.22) reason = '请正对摄像头';
+  else if (jump > Math.max(20 * (W / 320), pose.eyeSpan * 0.9)) reason = '头部移动过快';
+  else if (!state.calibrated && Math.abs(earL - earR) > 0.10) reason = '请正对摄像头';
+  // 快速眨眼时两眼常有先后，不在闭合帧用双眼差异拦截，避免把眨眼整段丢掉
+  else if (state.calibrated && r > 0.75 && Math.abs(rL - rR) > (far ? 0.34 : 0.24)) reason = '请正对摄像头';
+
+  state.qualityReason = reason;
+  state.quality = reason || (state.dark ? '光线偏暗' : far ? '距离偏远' : '良好');
+  if (reason) {
+    state.inBlink = false;
+    drawFace(lm, reason, 0, false);
+    return;
+  }
+
+  // 出现闭合迹象时短时提高采样率，提前抓住快速眨眼
+  if (Math.min(rL, rR) < 0.93 || state.inBlink) state.burstUntil = now + 650;
+
+  state.ear = (earL + earR) / 2;
+  state.rL = rL;
+  state.rR = rR;
+
+  if (!state.calibrated) {
+    if (earL > 0.10 && earR > 0.10) {
+      state.calibL.push(earL);
+      state.calibR.push(earR);
+    }
+    if (state.calibL.length >= 45) {
+      state.baselineL = Math.max(0.12, quantile(state.calibL, 0.75));
+      state.baselineR = Math.max(0.12, quantile(state.calibR, 0.75));
+      state.calibrated = true;
+      $('status').textContent = '校准完成，保持自然用眼就好';
+    }
+    drawFace(lm, '校准中', 0, true);
+    return;
+  }
+
+  const rMin = Math.min(rL, rR);
+
+  if (!state.inBlink) {
+    if (rMin < startTh) {
+      state.inBlink = true;
+      state.blinkStart = now;
+      state.minL = rL;
+      state.minR = rR;
+      state.lowFrames = rMin < startTh ? 1 : 0;
+      state.eyeState = '正在闭合';
+    } else {
+      // 只在自然睁眼帧自适应；距离刚变化时加快跟上，兼容坐姿前后移动
+      if (rL > 0.85 && rR > 0.85) {
+        const adapt = now - state.farChangedAt < 1800 ? 0.05 : 0.004;
+        state.baselineL = state.baselineL * (1 - adapt) + earL * adapt;
+        state.baselineR = state.baselineR * (1 - adapt) + earR * adapt;
+      }
+      state.eyeState = '睁眼';
+    }
+  } else {
+    if (rL < state.minL) state.minL = rL;
+    if (rR < state.minR) state.minR = rR;
+    if (rMin < startTh) state.lowFrames++;
+    const dur = now - state.blinkStart;
+    state.eyeState = '闭合中';
+    if (Math.max(rL, rR) >= openTh) {
+      const depth = Math.min(state.minL, state.minR);
+      const real = state.lowFrames >= 2 || depth < startTh * 0.72;
+      if (real && dur >= 30 && dur <= 700 && now - state.lastBlinkAt >= 90) {
+        const gap = state.lastBlinkAt ? now - state.lastBlinkAt : 0;
+        if (gap > state.maxGap) state.maxGap = gap;
+        const complete = state.minL < closeTh && state.minR < closeTh;
+        state.blinks.push({ t: now, complete });
+        state.blinkTimes.push(now);
+        state.total++;
+        if (complete) state.complete++;
+        state.bucketCount++;
+        state.lastBlinkAt = now;
+      }
+      state.inBlink = false;
+      state.eyeState = '睁眼';
+    } else if (dur > 800) {
+      state.inBlink = false;
+      state.eyeState = '长闭眼（未计入）';
+    }
+  }
+
+  const label = r < closeTh && state.minL < closeTh && state.minR < closeTh
+    ? '完全闭合' : (r < startTh ? '未合严' : '睁眼');
+  drawFace(lm, label, r, true);
+}
+
+/* ---------------- 眼节律指数（ORI）：频率 70% + 规律 30% ---------------- */
+function computeORI(now) {
+  state.blinkTimes = state.blinkTimes.filter(t => now - t <= 300000);
+  const times = state.blinkTimes;
+  const elapsedMin = state.sessionStart ? (now - state.sessionStart) / 60000 : 0;
+  const winMin = Math.max(1, Math.min(5, elapsedMin));
+  const rate = times.length / winMin;
+  const freq = Math.max(0, Math.min(100, rate / 15 * 100));
+  let reg = null;
+  if (times.length >= 6) {
+    const gaps = [];
+    for (let i = 1; i < times.length; i++) {
+      const g = times[i] - times[i - 1];
+      if (g > 0 && g < 15000) gaps.push(g);
+    }
+    if (gaps.length >= 4) {
+      const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+      const sd = Math.sqrt(gaps.reduce((a, b) => a + (b - mean) * (b - mean), 0) / gaps.length);
+      const cv = sd / (mean || 1);
+      reg = Math.max(0, Math.min(100, 100 - Math.max(0, cv - 0.35) * 90));
+    }
+  }
+  const ori = Math.round(reg === null ? freq : freq * 0.7 + reg * 0.3);
+  return { ori, freq: Math.round(freq), reg: reg === null ? null : Math.round(reg), n: times.length };
+}
+
+/* ---------------- 每日统计：本机 stats.json ---------------- */
+let localStats = { version: 1, days: {} };
+let lastFlush = { t: 0, total: 0, complete: 0, lowMin: 0 };
+let historyRange = 7;
+let lastHistFetch = 0;
+
+function dayKey(d) {
+  const dt = d || new Date();
+  return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+}
+function mergeLocalStats(delta) {
+  const d = localStats.days[delta.day] || (localStats.days[delta.day] = { blinks: 0, complete: 0, seconds: 0, lowMinutes: 0, oriSum: 0, oriN: 0 });
+  d.blinks += delta.blinks; d.complete += delta.complete; d.seconds += delta.seconds;
+  d.lowMinutes += delta.lowMinutes; d.oriSum += delta.oriSum; d.oriN += delta.oriN;
+}
+function flushStats(force) {
+  if (!state.running) { lastFlush.t = 0; return Promise.resolve(); }
+  const now = performance.now();
+  if (!lastFlush.t) lastFlush.t = now;
+  const dt = (now - lastFlush.t) / 1000;
+  if (!force && dt < 8) return Promise.resolve();
+  const calibrated = state.calibrated && state.lastOri != null;
+  const delta = {
+    day: dayKey(),
+    blinks: Math.max(0, state.total - lastFlush.total),
+    complete: Math.max(0, state.complete - lastFlush.complete),
+    seconds: Math.round(dt),
+    lowMinutes: Math.max(0, state.lowMinCount - lastFlush.lowMin),
+    oriSum: calibrated ? state.lastOri : 0,
+    oriN: calibrated ? 1 : 0
+  };
+  lastFlush = { t: now, total: state.total, complete: state.complete, lowMin: state.lowMinCount };
+  if (!delta.blinks && !delta.seconds && !delta.oriN) return Promise.resolve();
+  if (window.blinkAPI) {
+    return window.blinkAPI.statsAdd(delta).then(() => refreshHistory(true)).catch(() => {});
+  }
+  mergeLocalStats(delta);
+  refreshHistory(true);
+  return Promise.resolve();
+}
+async function refreshHistory(force) {
+  const now = performance.now();
+  if (!force && now - lastHistFetch < 8000) return;
+  lastHistFetch = now;
+  let stats = localStats;
+  if (window.blinkAPI) {
+    try { stats = await window.blinkAPI.statsGet(); } catch (e) { stats = localStats; }
+  }
+  renderHistory(stats);
+}
+function renderHistory(stats) {
+  const days = (stats && stats.days) || {};
+  const today = dayKey();
+  const td = days[today] || { blinks: 0, complete: 0, seconds: 0, oriSum: 0, oriN: 0 };
+  $('todayBlinks').textContent = (td.blinks || 0) + ' 次';
+  const mins = Math.round((td.seconds || 0) / 60);
+  $('todayTime').textContent = mins >= 60 ? Math.floor(mins / 60) + ' 小时 ' + (mins % 60) + ' 分' : mins + ' 分钟';
+  $('todayRate').textContent = (td.seconds || 0) >= 30 ? ((td.blinks || 0) / ((td.seconds || 0) / 60)).toFixed(1) + ' 次/分' : '--';
+  $('todayOri').textContent = td.oriN ? Math.round(td.oriSum / td.oriN) + ' 分' : '--';
+
+  const dates = [];
+  const nowD = new Date();
+  for (let i = historyRange - 1; i >= 0; i--) {
+    dates.push(dayKey(new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() - i)));
+  }
+  const wrap = $('histBars');
+  wrap.innerHTML = '';
+  dates.forEach(k => {
+    const r = days[k];
+    const v = r && r.oriN ? Math.round(r.oriSum / r.oriN) : null;
+    const el = document.createElement('div');
+    el.className = 'hb' + (v === null ? ' empty' : '') + (k === today ? ' today' : '');
+    el.style.height = v === null ? '2px' : Math.max(4, Math.min(100, v)) + '%';
+    if (v !== null) {
+      el.title = k.slice(5) + ' · 节律 ' + v + ' 分 · 眨眼 ' + r.blinks + ' 次 · ' + Math.round(r.seconds / 60) + ' 分钟';
+    } else {
+      el.title = k.slice(5) + ' · 暂无记录';
+    }
+    wrap.appendChild(el);
+  });
+  $('histStart').textContent = dates[0].slice(5);
+  $('histEnd').textContent = dates[dates.length - 1].slice(5);
+}
+
+function fmtDuration(ms) {
+  const s = Math.floor(ms / 1000);
+  const m = Math.floor(s / 60);
+  return m >= 1 ? m + ' 分 ' + (s % 60) + ' 秒' : s + ' 秒';
+}
+
+function updateUI() {
+  const now = performance.now();
+  state.blinks = state.blinks.filter(b => now - b.t <= 60000);
+  if (state.sessionStart > 0) {
+    const b = Math.floor((now - state.sessionStart) / 60000);
+    if (b > state.bucket) {
+      if (state.bucket >= 0 && state.bucketCount < 12) state.lowMinCount++;
+      while (state.history.length < b) state.history.push(0);
+      state.history[b - 1] = state.bucketCount;
+      state.bucket = b;
+      state.bucketCount = 0;
+    }
+  }
+  const rate = state.blinks.length;
+  $('rate').textContent = state.calibrated ? rate : '--';
+  $('total').textContent = state.total + ' 次';
+  $('since').textContent = state.lastBlinkAt ? Math.round((now - state.lastBlinkAt) / 1000) + ' 秒' : '--';
+  $('eyeState').textContent = state.eyeState;
+  $('quality').textContent = state.quality;
+  $('duration').textContent = state.sessionStart ? fmtDuration(now - state.sessionStart) : '0 分钟';
+  $('baseline').textContent = state.calibrated ? ((state.baselineL + state.baselineR) / 2).toFixed(2) : '校准中';
+
+  const badge = $('badge');
+  badge.className = 'badge';
+  if (!state.calibrated) {
+    badge.textContent = '校准中，请自然睁眼';
+  } else if (rate < 6) {
+    badge.textContent = '偏少，眼睛可能有点干'; badge.classList.add('low');
+  } else if (rate < 12) {
+    badge.textContent = '略少，记得多眨几下'; badge.classList.add('warn');
+  } else if (rate <= 24) {
+    badge.textContent = '节奏不错'; badge.classList.add('good');
+  } else {
+    badge.textContent = '眨得挺勤'; badge.classList.add('good');
+  }
+
+  const recent = state.blinks;
+  const pct = recent.length ? Math.round(recent.filter(b => b.complete).length / recent.length * 100) : 0;
+  $('completePct').textContent = recent.length ? pct + '%' : '--';
+  $('completeBar').style.width = pct + '%';
+
+  const vals = state.history.slice(-12);
+  const maxV = Math.max(20, ...vals);
+  for (let i = 0; i < 12; i++) {
+    const v = vals[i];
+    barNodes[i].className = 'b' + (v === undefined ? ' empty' : '');
+    barNodes[i].style.height = Math.round((v || 0) / maxV * 100) + '%';
+    barNodes[i].title = v === undefined ? '' : v + ' 次';
+  }
+  const lowNow = state.calibrated && state.running && state.remind && rate < 10 && (now - state.lastBlinkAt > 8000);
+  $('tip').classList.toggle('show', lowNow);
+  $('glow').classList.toggle('show', lowNow);
+
+  const ori = computeORI(now);
+  state.lastOri = state.calibrated ? ori.ori : null;
+  $('oriVal').textContent = state.calibrated && ori.n >= 3 ? ori.ori : '--';
+  $('oriBar').style.width = (state.calibrated ? ori.ori : 0) + '%';
+  $('oriNote').textContent = !state.calibrated ? '待校准'
+    : (ori.reg === null ? '样本还少' : ori.ori >= 75 ? '节奏不错' : ori.ori >= 50 ? '可以更匀些' : '有点零散');
+
+  flushStats(false);
+  refreshHistory(false);
+  tickFeatures(now);
+}
+
+async function inferTick() {
+  if (!state.running) return;
+  const t0 = performance.now();
+  if (video.readyState >= 2) {
+    try { await faceMesh.send({ image: video }); } catch (e) {}
+  }
+  const target = state.burstUntil > performance.now() ? FAST_INTERVAL : SEND_INTERVAL;
+  const wait = Math.max(8, target - (performance.now() - t0));
+  inferTimer = setTimeout(inferTick, wait);
+}
+
+async function listCameras() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  const ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const sel = $('cameraSelect');
+  sel.innerHTML = '';
+  ds.forEach((d, i) => {
+    const o = document.createElement('option');
+    o.value = d.deviceId;
+    o.textContent = d.label || ('摄像头 ' + (i + 1));
+    sel.appendChild(o);
+  });
+  const builtin = ds.findIndex(d => /Integrated Camera|内置/i.test(d.label));
+  if (builtin >= 0) sel.selectedIndex = builtin;
+}
+
+let camWaitTimer = null;
+function isCamBusy(err) {
+  const name = (err && err.name) || '';
+  const msg = (err && err.message) || '';
+  return name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError'
+    || /in use|Could not start|busy|占用|无法启动视频源/i.test(msg);
+}
+function enterCameraWait() {
+  state.waitingCam = true;
+  $('btnStart').disabled = false;
+  $('btnStart').textContent = '取消等待';
+  $('status').textContent = '摄像头正被其他程序使用（可能在视频通话），结束后会自动继续监测…';
+  $('camPill').className = 'pill';
+  $('camText').textContent = '等待摄像头';
+  if (camWaitTimer) return;
+  camWaitTimer = setInterval(() => {
+    clearInterval(camWaitTimer);
+    camWaitTimer = null;
+    if (!state.waitingCam) return;
+    start(true);
+  }, 3000);
+}
+function exitCameraWait() {
+  state.waitingCam = false;
+  if (camWaitTimer) { clearInterval(camWaitTimer); camWaitTimer = null; }
+}
+
+async function start(retry) {
+  if (state.running) return;
+  if (!retry) { exitCameraWait(); $('btnStart').disabled = true; }
+  $('status').textContent = retry ? '摄像头可能还在通话中，正在重试…' : '正在打开摄像头…';
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('无法访问摄像头');
+    }
+    const sel = $('cameraSelect');
+    const ids = Array.from(sel.options).map(o => o.value);
+    const preferred = sel.value;
+    const order = [preferred].concat(ids.filter(id => id !== preferred));
+    let stream = null, usedId = preferred, lastErr = null;
+    for (const id of order) {
+      try {
+        const v = { width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 12, max: 15 }, facingMode: 'user' };
+        if (id) v.deviceId = { exact: id };
+        stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+        usedId = id;
+        break;
+      } catch (e) { lastErr = e; }
+    }
+    if (!stream) throw lastErr || new Error('没有可用的摄像头');
+    if (retry && !state.waitingCam) {
+      stream.getTracks().forEach(t => t.stop());
+      return;
+    }
+    exitCameraWait();
+    if (usedId !== preferred) {
+      sel.value = usedId;
+      $('status').textContent = '原摄像头被占用，已切换到 ' + sel.options[sel.selectedIndex].text;
+      await new Promise(r => setTimeout(r, 700));
+    }
+    video.srcObject = stream;
+    await video.play();
+    stream.getVideoTracks().forEach(t => {
+      t.addEventListener('ended', () => {
+        if (state.running) { stop(); start(); }
+      });
+    });
+    $('status').textContent = '正在加载本地识别模型…';
+    initFaceMesh();
+    await faceMesh.initialize();
+    $('status').textContent = '正在校准，请自然睁眼两秒…';
+    state.running = true;
+    state.sessionStart = performance.now();
+    state.bucket = -1;
+    state.bucketCount = 0;
+    state.calibrated = false;
+    state.calibL = [];
+    state.calibR = [];
+    state.blinkTimes = [];
+    state.lowMinCount = 0;
+    state.lastOri = null;
+    lastFlush = { t: 0, total: 0, complete: 0, lowMin: 0 };
+    state.lastNose = null;
+    state.burstUntil = 0;
+    state.far = false;
+    state.farChangedAt = 0;
+    state.lowFrames = 0;
+    state.maxGap = 0;
+    state.breakAt = performance.now() + settings.breakInterval * 60000;
+    state.snoozeAt = 0;
+    $('btnStart').textContent = '暂停监测';
+    $('btnStart').disabled = false;
+    $('btnCalibrate').disabled = false;
+    $('btnReset').disabled = false;
+    $('camPill').className = 'pill ok';
+    $('camText').textContent = '摄像头运行中';
+    clearInterval(uiTimer);
+    uiTimer = setInterval(updateUI, 250);
+    inferTick();
+  } catch (err) {
+    if (isCamBusy(err)) {
+      enterCameraWait();
+    } else {
+      $('status').textContent = '无法启动：' + (err && err.message ? err.message : '请检查摄像头权限');
+      $('btnStart').disabled = false;
+    }
+  }
+}
+
+function stop() {
+  flushStats(true);
+  state.running = false;
+  state.blinkTimes = [];
+  $('glow').classList.remove('show');
+  $('tip').classList.remove('show');
+  clearTimeout(inferTimer);
+  clearInterval(uiTimer);
+  inferTimer = null;
+  uiTimer = null;
+  state.exercise = null;
+  $('btnStart').textContent = '继续监测';
+  $('status').textContent = '已暂停';
+  $('camPill').className = 'pill';
+  $('camText').textContent = '摄像头待机';
+  $('quality').textContent = '待机';
+  $('hud').textContent = '已暂停';
+  hideBanner();
+  if (video.srcObject) {
+    video.srcObject.getTracks().forEach(t => t.stop());
+    video.srcObject = null;
+  }
+  if (faceMesh) {
+    try { faceMesh.close().catch(() => {}); } catch (e) {}
+    faceMesh = null;
+  }
+}
+
+let awayPaused = false;
+function handleAway(away) {
+  if (!settings.autoPauseAway) return;
+  if (away) {
+    if (state.running) {
+      awayPaused = true;
+      flushStats(true);
+      stop();
+      $('status').textContent = '离开电脑超过 2 分钟，监测已自动暂停；回来后会自动继续。';
+      $('camPill').className = 'pill';
+      $('camText').textContent = '已自动暂停';
+      $('hud').textContent = '已自动暂停';
+    }
+  } else if (awayPaused) {
+    awayPaused = false;
+    start();
+  }
+}
+
+function showBanner(title, bodyHtml, opts) {
+  $('bannerTitle').textContent = title;
+  $('bannerBody').innerHTML = bodyHtml;
+  $('banner').classList.add('show');
+  $('bannerProgress').style.display = opts && opts.progress ? 'block' : 'none';
+  $('bannerActions').style.display = opts && opts.actions ? 'flex' : 'none';
+  $('bannerActions').innerHTML = '';
+  $('bannerFill').style.width = '0%';
+  if (opts && opts.actions) {
+    for (const a of opts.actions) {
+      const b = document.createElement('button');
+      b.textContent = a.label;
+      b.addEventListener('click', a.onClick);
+      $('bannerActions').appendChild(b);
+    }
+  }
+}
+function hideBanner() {
+  $('banner').classList.remove('show');
+  state.exercise = null;
+}
+
+function tickFeatures(now) {
+  // 定时休息提醒
+  if (settings.breakRemind && state.running && state.breakAt && now >= state.breakAt && !state.exercise && !$('banner').classList.contains('show')) {
+    state.breakAt = now + settings.breakInterval * 60000;
+    showBanner('该起身歇一会儿了', '已经连续盯着屏幕 ' + settings.breakInterval + ' 分钟，站起来走两步、往窗外看远一点吧。', {
+      actions: [
+        { label: '5 分钟后再提醒', onClick: () => { state.snoozeAt = performance.now() + 300000; hideBanner(); } },
+        { label: '知道了', onClick: hideBanner }
+      ]
+    });
+  }
+  if (state.snoozeAt && now >= state.snoozeAt) {
+    state.snoozeAt = 0;
+    state.breakAt = now + settings.breakInterval * 60000;
+    showBanner('该起身歇一会儿了', '休息一下，看看远处吧。', {
+      actions: [{ label: '知道了', onClick: hideBanner }]
+    });
+  }
+
+  // 完整眨眼练习引导：10 轮 × 4 秒
+  if (state.exercise) {
+    const ex = state.exercise;
+    const elapsed = now - ex.start;
+    const total = 40000;
+    if (elapsed >= total) {
+      hideBanner();
+      showBanner('练习完成', '10 次完整眨眼做完了，眼睛应该会润一点。', {
+        actions: [{ label: '收起', onClick: hideBanner }]
+      });
+      return;
+    }
+    const round = Math.floor(elapsed / 4000) + 1;
+    const phase = elapsed % 4000;
+    const hint = phase < 1500 ? '轻闭眼，放松' : phase < 3500 ? '轻轻合拢眼皮，停两秒' : '慢慢睁开';
+    $('bannerTitle').textContent = '完整眨眼练习 · 第 ' + round + ' / 10 次';
+    $('bannerBody').textContent = hint + '（轻轻合上，不要用力挤眼）';
+    $('bannerFill').style.width = (elapsed / total * 100).toFixed(1) + '%';
+  }
+}
+
+function startExercise() {
+  state.exercise = { start: performance.now() };
+  $('bannerProgress').style.display = 'block';
+  $('bannerActions').style.display = 'flex';
+  $('bannerActions').innerHTML = '';
+  const b = document.createElement('button');
+  b.textContent = '结束练习';
+  b.onclick = hideBanner;
+  $('bannerActions').appendChild(b);
+  tickFeatures(performance.now());
+}
+
+function showSummary() {
+  const now = performance.now();
+  const mins = state.sessionStart ? Math.max(1 / 60, (now - state.sessionStart) / 60000) : 0;
+  const avg = mins > 0 ? (state.total / mins).toFixed(1) : '0.0';
+  const pct = state.total ? Math.round(state.complete / state.total * 100) + '%' : '--';
+  const lowMins = state.history.filter(v => v < 12).length;
+  const text = '本次用眼 ' + fmtDuration(now - (state.sessionStart || now)) + '\n'
+    + '累计眨眼 ' + state.total + ' 次，平均 ' + avg + ' 次/分\n'
+    + '完整眨眼比例 ' + pct + ' · 最长未眨眼 ' + (state.maxGap ? Math.round(state.maxGap / 1000) + ' 秒' : '--') + '\n'
+    + '每分钟偏少（<12 次）的时段：' + lowMins + ' 分钟';
+  showBanner('本次用眼小结', '<pre id="summaryText"></pre>', {
+    actions: [
+      { label: '复制', onClick: async () => {
+        try { await navigator.clipboard.writeText(text); $('bannerTitle').textContent = '已复制小结'; }
+        catch (e) { $('bannerTitle').textContent = '可直接选中文字复制'; }
+      } },
+      { label: '收起', onClick: hideBanner }
+    ]
+  });
+  $('summaryText').textContent = text;
+}
+
+let settings = { alwaysOnTop: false, breakRemind: false, breakInterval: 45, closeToTray: true, autoPauseAway: true };
+function applySettings(s) {
+  settings = Object.assign(settings, s);
+  $('btnPin').textContent = '置顶：' + (settings.alwaysOnTop ? '开' : '关');
+  $('btnPin').classList.toggle('active', settings.alwaysOnTop);
+  $('btnBreak').textContent = '休息提醒：' + (settings.breakRemind ? '开' : '关');
+  $('btnBreak').classList.toggle('active', settings.breakRemind);
+  $('breakInterval').style.display = settings.breakRemind ? '' : 'none';
+  $('breakInterval').value = String(settings.breakInterval);
+  $('btnAway').textContent = '离开暂停：' + (settings.autoPauseAway ? '开' : '关');
+  $('btnAway').classList.toggle('active', settings.autoPauseAway);
+  $('btnTray').textContent = '托盘常驻：' + (settings.closeToTray ? '开' : '关');
+  $('btnTray').classList.toggle('active', settings.closeToTray);
+  state.breakAt = performance.now() + settings.breakInterval * 60000;
+}
+async function setSetting(key, value) {
+  if (window.blinkAPI) applySettings(await window.blinkAPI.setSetting(key, value));
+  else applySettings(Object.assign({}, settings, { [key]: value }));
+}
+
+$('btnStart').addEventListener('click', () => {
+  if (state.waitingCam) {
+    exitCameraWait();
+    $('btnStart').textContent = '开始监测';
+    $('status').textContent = '已取消等待摄像头';
+    $('camPill').className = 'pill';
+    $('camText').textContent = '摄像头待机';
+    return;
+  }
+  awayPaused = false;
+  state.running ? stop() : start();
+});
+$('btnCalibrate').addEventListener('click', () => {
+  state.calibrated = false;
+  state.calibL = [];
+  state.calibR = [];
+  state.inBlink = false;
+  state.lowFrames = 0;
+  $('status').textContent = '重新校准中，请自然睁眼两秒…';
+});
+$('btnReset').addEventListener('click', () => {
+  state.blinks = []; state.total = 0; state.complete = 0; state.maxGap = 0;
+  state.history = []; state.bucket = -1; state.bucketCount = 0;
+  state.sessionStart = performance.now();
+  state.lastBlinkAt = 0;
+  state.blinkTimes = [];
+  state.lowMinCount = 0;
+  state.lastOri = null;
+  lastFlush = { t: performance.now(), total: 0, complete: 0, lowMin: 0 };
+  state.breakAt = performance.now() + settings.breakInterval * 60000;
+});
+$('btnHide').addEventListener('click', () => {
+  state.hideView = !state.hideView;
+  $('stage').classList.toggle('hidden-view', state.hideView);
+  $('btnHide').textContent = state.hideView ? '显示画面' : '隐藏画面';
+});
+$('btnRemind').addEventListener('click', () => {
+  state.remind = !state.remind;
+  $('btnRemind').textContent = '提醒：' + (state.remind ? '开' : '关');
+});
+$('btnPin').addEventListener('click', () => setSetting('alwaysOnTop', !settings.alwaysOnTop));
+$('btnBreak').addEventListener('click', () => setSetting('breakRemind', !settings.breakRemind));
+$('breakInterval').addEventListener('change', () => {
+  setSetting('breakInterval', Number($('breakInterval').value));
+  state.breakAt = performance.now() + settings.breakInterval * 60000;
+});
+$('btnExercise').addEventListener('click', startExercise);
+$('btnSummary').addEventListener('click', showSummary);
+$('btnAway').addEventListener('click', () => setSetting('autoPauseAway', !settings.autoPauseAway));
+$('btnTray').addEventListener('click', () => setSetting('closeToTray', !settings.closeToTray));
+$('btnRange7').addEventListener('click', () => {
+  historyRange = 7;
+  $('btnRange7').classList.add('active');
+  $('btnRange30').classList.remove('active');
+  refreshHistory(true);
+});
+$('btnRange30').addEventListener('click', () => {
+  historyRange = 30;
+  $('btnRange30').classList.add('active');
+  $('btnRange7').classList.remove('active');
+  refreshHistory(true);
+});
+$('btnExport').addEventListener('click', async () => {
+  if (!window.blinkAPI) { $('btnExport').textContent = '仅桌面版可用'; return; }
+  await flushStats(true);
+  const r = await window.blinkAPI.exportCsv();
+  if (r && r.ok) {
+    $('btnExport').textContent = '已导出';
+    setTimeout(() => { $('btnExport').textContent = '导出 CSV'; }, 1800);
+  } else if (r && r.canceled) {
+    // 用户取消保存，保持原样
+  } else {
+    $('btnExport').textContent = '导出失败';
+    setTimeout(() => { $('btnExport').textContent = '导出 CSV'; }, 1800);
+  }
+});
+$('btnBannerClose').addEventListener('click', hideBanner);
+$('cameraSelect').addEventListener('change', () => { if (state.running) { stop(); start(); } });
+if (window.blinkAPI) {
+  window.blinkAPI.onAwayState(handleAway);
+  window.blinkAPI.onToggleMonitor(() => {
+    if (state.waitingCam) return;
+    awayPaused = false;
+    if (state.running) stop(); else start();
+  });
+  window.blinkAPI.getSettings().then(applySettings);
+  refreshHistory(true);
+  setInterval(() => refreshHistory(false), 15000);
+} else {
+  applySettings(settings);
+  refreshHistory(true);
+}
+listCameras();
+</script>
+</body>
+</html>
