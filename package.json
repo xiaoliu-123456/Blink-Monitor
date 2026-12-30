@@ -1,6 +1,6 @@
 {
   "name": "blink-monitor",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "本地离线的眨眼监测与用眼节奏记录桌面工具（Electron + MediaPipe FaceMesh）",
   "main": "main.js",
   "license": "MIT",
