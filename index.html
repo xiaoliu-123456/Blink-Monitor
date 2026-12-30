@@ -756,6 +756,7 @@ async function listCameras() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
   const ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
   const sel = $('cameraSelect');
+  const keep = sel.value;
   sel.innerHTML = '';
   ds.forEach((d, i) => {
     const o = document.createElement('option');
@@ -763,7 +764,17 @@ async function listCameras() {
     o.textContent = d.label || ('摄像头 ' + (i + 1));
     sel.appendChild(o);
   });
-  const builtin = ds.findIndex(d => /Integrated Camera|内置/i.test(d.label));
+  if (keep && Array.from(sel.options).some(o => o.value === keep)) sel.value = keep;
+  else selectPreferredCamera();
+}
+
+// 只按「记住的选择 → 内置摄像头」挑一个，绝不因为打不开就换设备
+function selectPreferredCamera() {
+  const sel = $('cameraSelect');
+  if (!sel.options.length) return;
+  const saved = settings.cameraId;
+  if (saved && Array.from(sel.options).some(o => o.value === saved)) { sel.value = saved; return; }
+  const builtin = Array.from(sel.options).findIndex(o => /Integrated Camera|内置/i.test(o.textContent));
   if (builtin >= 0) sel.selectedIndex = builtin;
 }
 
@@ -774,11 +785,11 @@ function isCamBusy(err) {
   return name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError'
     || /in use|Could not start|busy|占用|无法启动视频源/i.test(msg);
 }
-function enterCameraWait() {
+function enterCameraWait(reason) {
   state.waitingCam = true;
   $('btnStart').disabled = false;
   $('btnStart').textContent = '取消等待';
-  $('status').textContent = '摄像头正被其他程序使用（可能在视频通话），结束后会自动继续监测…';
+  $('status').textContent = (reason || '摄像头暂时打不开') + '，每 3 秒自动重试；程序不会改用其他摄像头。';
   $('camPill').className = 'pill';
   $('camText').textContent = '等待摄像头';
   if (camWaitTimer) return;
@@ -803,30 +814,16 @@ async function start(retry) {
       throw new Error('无法访问摄像头');
     }
     const sel = $('cameraSelect');
-    const ids = Array.from(sel.options).map(o => o.value);
     const preferred = sel.value;
-    const order = [preferred].concat(ids.filter(id => id !== preferred));
-    let stream = null, usedId = preferred, lastErr = null;
-    for (const id of order) {
-      try {
-        const v = { width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 12, max: 15 }, facingMode: 'user' };
-        if (id) v.deviceId = { exact: id };
-        stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
-        usedId = id;
-        break;
-      } catch (e) { lastErr = e; }
-    }
-    if (!stream) throw lastErr || new Error('没有可用的摄像头');
+    const v = { width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 12, max: 15 }, facingMode: 'user' };
+    if (preferred) v.deviceId = { exact: preferred };
+    // 只打开选中的摄像头：打不开就等待或报错，绝不自动换到其他设备
+    const stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
     if (retry && !state.waitingCam) {
       stream.getTracks().forEach(t => t.stop());
       return;
     }
     exitCameraWait();
-    if (usedId !== preferred) {
-      sel.value = usedId;
-      $('status').textContent = '原摄像头被占用，已切换到 ' + sel.options[sel.selectedIndex].text;
-      await new Promise(r => setTimeout(r, 700));
-    }
     video.srcObject = stream;
     await video.play();
     stream.getVideoTracks().forEach(t => {
@@ -867,12 +864,13 @@ async function start(retry) {
     uiTimer = setInterval(updateUI, 250);
     inferTick();
   } catch (err) {
-    if (isCamBusy(err)) {
-      enterCameraWait();
-    } else {
-      $('status').textContent = '无法启动：' + (err && err.message ? err.message : '请检查摄像头权限');
-      $('btnStart').disabled = false;
-    }
+    const name = (err && err.name) || '';
+    let why;
+    if (isCamBusy(err)) why = '摄像头正被其他程序使用（可能在视频通话）';
+    else if (name === 'NotAllowedError') why = '摄像头权限被拒绝（请检查 Windows 摄像头隐私开关）';
+    else if (name === 'NotFoundError' || name === 'OverconstrainedError') why = '选中的摄像头不可用（可能已拔出或被系统禁用）';
+    else why = '摄像头暂时打不开（' + ((err && err.message) || '未知错误') + '）';
+    enterCameraWait(why);
   }
 }
 
@@ -1019,7 +1017,7 @@ function showSummary() {
   $('summaryText').textContent = text;
 }
 
-let settings = { alwaysOnTop: false, breakRemind: false, breakInterval: 45, closeToTray: true, autoPauseAway: true };
+let settings = { alwaysOnTop: false, breakRemind: false, breakInterval: 45, closeToTray: true, autoPauseAway: true, cameraId: '' };
 function applySettings(s) {
   settings = Object.assign(settings, s);
   $('btnPin').textContent = '置顶：' + (settings.alwaysOnTop ? '开' : '关');
@@ -1116,7 +1114,10 @@ $('btnExport').addEventListener('click', async () => {
   }
 });
 $('btnBannerClose').addEventListener('click', hideBanner);
-$('cameraSelect').addEventListener('change', () => { if (state.running) { stop(); start(); } });
+$('cameraSelect').addEventListener('change', () => {
+  setSetting('cameraId', $('cameraSelect').value);
+  if (state.running) { stop(); start(); }
+});
 if (window.blinkAPI) {
   window.blinkAPI.onAwayState(handleAway);
   window.blinkAPI.onToggleMonitor(() => {
@@ -1124,7 +1125,7 @@ if (window.blinkAPI) {
     awayPaused = false;
     if (state.running) stop(); else start();
   });
-  window.blinkAPI.getSettings().then(applySettings);
+  window.blinkAPI.getSettings().then(s => { applySettings(s); selectPreferredCamera(); });
   refreshHistory(true);
   setInterval(() => refreshHistory(false), 15000);
 } else {

@@ -33,7 +33,7 @@ const STATS = path.join(__dirname, 'stats.json');
 const AWAY_SECONDS = 120;
 const DEFAULTS = {
   alwaysOnTop: false, breakRemind: false, breakInterval: 45,
-  closeToTray: true, autoPauseAway: true
+  closeToTray: true, autoPauseAway: true, cameraId: ''
 };
 
 function readSettings() {
@@ -44,7 +44,8 @@ function readSettings() {
       breakRemind: !!j.breakRemind,
       breakInterval: [20, 30, 45, 60].includes(j.breakInterval) ? j.breakInterval : 45,
       closeToTray: j.closeToTray !== false,
-      autoPauseAway: j.autoPauseAway !== false
+      autoPauseAway: j.autoPauseAway !== false,
+      cameraId: typeof j.cameraId === 'string' ? j.cameraId : ''
     });
   } catch (e) {
     return Object.assign({}, DEFAULTS);
@@ -148,6 +149,8 @@ ipcMain.handle('set-setting', (_ev, key, value) => {
     if (settings.autoPauseAway && win && !win.isDestroyed()) {
       win.webContents.send('away-state', idleAway);
     }
+  } else if (key === 'cameraId') {
+    settings.cameraId = String(value || '');
   }
   saveSettings();
   return Object.assign({}, settings);
